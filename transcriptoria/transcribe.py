@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -88,15 +89,44 @@ def transcribe(ffmpeg_path: str, model_file: str, input_file: str, language: str
     return Path(out_srt).read_text(encoding="utf-8", errors="replace")
 
 
+_TIMING = re.compile(r"\s*\d+:\d{2}:\d{2}[,.]\d+\s*-->\s*\d+:\d{2}:\d{2}[,.]\d+")
+
+
+def _srt_blocks(srt: str):
+    """Separa cabeceras y texto sin descartar números ni flechas del diálogo."""
+    for block in re.split(r"\n[ \t]*\n+", srt.replace("\r\n", "\n").strip("\n")):
+        if not block.strip():
+            continue
+        lines = block.split("\n")
+        i = int(lines[0].lstrip("\ufeff").strip().isdigit())
+        if i < len(lines) and _TIMING.match(lines[i].lstrip("\ufeff")):
+            yield "\n".join(lines[:i + 1]), "\n".join(lines[i + 1:])
+        else:
+            yield "", block
+
+
 def srt_to_text(srt: str) -> str:
-    """Convierte un SRT en texto plano (quita indices y marcas de tiempo)."""
+    """Una línea editable por subtítulo."""
+    return "\n".join(body.replace("\n", " ") for _, body in _srt_blocks(srt))
+
+
+def edited_srt(srt: str, text: str) -> str:
+    blocks = list(_srt_blocks(srt))
+    lines = text.replace("\r\n", "\n").split("\n")
+    if len(lines) == len(blocks) + 1 and not lines[-1]:
+        lines.pop()
+    if not blocks or any(not header for header, _ in blocks):
+        raise ValueError("No hay marcas de tiempo válidas. Puedes guardar el texto en TXT.")
+    if len(lines) != len(blocks) or any(not line.strip() for line in lines):
+        raise ValueError(f"Se necesitan {len(blocks)} líneas, una por subtítulo. "
+                         f"Hay {len(lines)} líneas. Revisa los saltos y las líneas vacías "
+                         "o guarda en TXT.")
     out = []
-    for block in srt.replace("\r\n", "\n").split("\n\n"):
-        lines = [ln for ln in block.split("\n") if ln.strip()]
-        text_lines = [ln for ln in lines if not ln.strip().isdigit() and "-->" not in ln]
-        if text_lines:
-            out.append(" ".join(text_lines))
-    return "\n".join(out)
+    for (header, body), line in zip(blocks, lines):
+        if line != body.replace("\n", " "):
+            body = line
+        out.append(f"{header}\n{body}")
+    return "\n\n".join(out) + ("\n\n" if srt.endswith(("\n\n", "\r\n\r\n")) else "\n")
 
 
 def _tail(path: str, n: int = 8) -> str:

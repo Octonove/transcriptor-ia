@@ -16,8 +16,8 @@ from .config import default_output_dir, get_data_dir
 
 logger = logging.getLogger(__name__)
 
-LANGS = [("Detectar automaticamente", "auto"), ("Espanol", "es"), ("Ingles", "en"),
-         ("Frances", "fr"), ("Aleman", "de"), ("Italiano", "it"), ("Portugues", "pt")]
+LANGS = [("Detectar automáticamente", "auto"), ("Español", "es"), ("Inglés", "en"),
+         ("Francés", "fr"), ("Alemán", "de"), ("Italiano", "it"), ("Portugués", "pt")]
 
 
 def run_async(root, func, on_done):
@@ -62,29 +62,30 @@ class App:
     def _build_ui(self) -> None:
         self.root.title(f"{APP_NAME} {APP_VERSION}")
         theme.apply(self.root)
-        theme.header(self.root, APP_NAME, "Audio/video a texto y subtitulos — 100% en tu PC")
+        theme.header(self.root, APP_NAME, "Audio y vídeo a texto y subtítulos — 100% en tu PC")
 
         top = ttk.Frame(self.root, padding=(16, 8))
         top.pack(fill="x")
 
         row = ttk.Frame(top)
         row.pack(fill="x", pady=4)
-        ttk.Button(row, text="Elegir audio o video...", command=self._pick).pack(side="left")
-        self.file_lbl = ttk.Label(row, text="Ningun archivo elegido", foreground="#666")
+        ttk.Button(row, text="Elegir audio o vídeo…", command=self._pick).pack(side="left")
+        self.file_lbl = ttk.Label(row, text="Ningún archivo elegido")
         self.file_lbl.pack(side="left", padx=10)
 
         opts = ttk.Frame(top)
         opts.pack(fill="x", pady=4)
-        ttk.Label(opts, text="Modelo:").pack(side="left")
+        opts.columnconfigure(1, weight=1)
+        ttk.Label(opts, text="Modelo:").grid(row=0, column=0)
         self.model_box = ttk.Combobox(opts, width=42, state="readonly",
                                       values=[models.label(k) for k in models.ORDER])
         self.model_box.current(models.ORDER.index("base"))
-        self.model_box.pack(side="left", padx=(4, 16))
-        ttk.Label(opts, text="Idioma:").pack(side="left")
+        self.model_box.grid(row=0, column=1, sticky="ew", padx=(4, 16))
+        ttk.Label(opts, text="Idioma:").grid(row=0, column=2)
         self.lang_box = ttk.Combobox(opts, width=24, state="readonly",
                                      values=[l[0] for l in LANGS])
         self.lang_box.current(1)  # Espanol
-        self.lang_box.pack(side="left", padx=4)
+        self.lang_box.grid(row=0, column=3, padx=4)
 
         act = ttk.Frame(top)
         act.pack(fill="x", pady=6)
@@ -94,26 +95,26 @@ class App:
         if not self.ffmpeg or not ffmpeg_utils.has_whisper(self.ffmpeg):
             self.go_btn.state(["disabled"])
         self.bar = ttk.Progressbar(act, length=320, mode="determinate", maximum=100)
-        self.bar.pack(side="left", padx=12)
+        self.bar.pack(side="left", fill="x", expand=True, padx=12)
 
+        self.status = theme.status_bar(self.root, "Tus archivos no salen de este equipo.")
         body = ttk.Frame(self.root, padding=(16, 4))
         body.pack(fill="both", expand=True)
-        ttk.Label(body, text="Transcripcion (puedes editarla):",
+        ttk.Label(body, text="Transcripción · Para SRT, conserva una línea por subtítulo",
                   font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        self.text = scrolledtext.ScrolledText(body, height=14, wrap="word",
+        self.text = scrolledtext.ScrolledText(body, height=14, wrap="word", undo=True,
                                               font=("Segoe UI", 10))
-        self.text.pack(fill="both", expand=True, pady=4)
 
         exp = ttk.Frame(body)
-        exp.pack(fill="x")
-        self.txt_btn = ttk.Button(exp, text="Guardar TXT...", command=self._save_txt)
+        exp.pack(side="bottom", fill="x")
+        self.text.pack(fill="both", expand=True, pady=4)
+        self.txt_btn = ttk.Button(exp, text="Guardar TXT…", command=self._save_txt)
         self.txt_btn.pack(side="left", padx=(0, 6))
-        self.srt_btn = ttk.Button(exp, text="Guardar subtitulos SRT...", command=self._save_srt)
+        self.srt_btn = ttk.Button(exp, text="Guardar subtítulos SRT…", command=self._save_srt)
         self.srt_btn.pack(side="left")
         self.txt_btn.state(["disabled"])
         self.srt_btn.state(["disabled"])
 
-        self.status = theme.status_bar(self.root, "Tus archivos no salen de este equipo.")
         if not self.ffmpeg or not ffmpeg_utils.has_whisper(self.ffmpeg):
             self._set_status("FFmpeg con Whisper no disponible: la transcripcion esta desactivada.")
 
@@ -178,6 +179,9 @@ class App:
             self.go_btn.state(["!disabled"])
             self.bar.configure(value=0)
             if error:
+                if self._srt:
+                    self.txt_btn.state(["!disabled"])
+                    self.srt_btn.state(["!disabled"])
                 logger.exception("Transcripcion fallo", exc_info=error)
                 self._set_status("La transcripcion fallo.")
                 messagebox.showerror(APP_NAME, f"No se pudo transcribir:\n{error}")
@@ -185,9 +189,10 @@ class App:
             self._srt = value
             self.text.delete("1.0", "end")
             self.text.insert("1.0", transcribe.srt_to_text(value))
+            self.text.edit_reset()
             self.txt_btn.state(["!disabled"])
             self.srt_btn.state(["!disabled"])
-            self._set_status("Transcripcion lista. Revisala, editala y exporta a TXT o SRT.")
+            self._set_status("Transcripción lista. Corrige el texto y guarda en TXT o SRT. Ctrl+Z deshace cambios.")
 
         self._poll_progress()
         run_async(self.root, work, done)
@@ -217,13 +222,19 @@ class App:
             messagebox.showerror(APP_NAME, f"No se pudo guardar:\n{exc}")
 
     def _save_srt(self) -> None:
+        try:
+            subtitles = transcribe.edited_srt(self._srt, self.text.get("1.0", "end-1c"))
+        except ValueError as exc:
+            messagebox.showwarning(APP_NAME, str(exc))
+            self.text.focus_set()
+            return
         out = filedialog.asksaveasfilename(
             initialdir=str(default_output_dir()), initialfile="subtitulos.srt",
             defaultextension=".srt", filetypes=[("Subtitulos SRT", "*.srt")])
         if not out:
             return
         try:
-            Path(out).write_text(self._srt, encoding="utf-8")
+            Path(out).write_text(subtitles, encoding="utf-8")
             self._set_status(f"Guardado: {out}")
             self._offer_open(out)
         except OSError as exc:

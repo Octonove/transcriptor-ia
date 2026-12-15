@@ -1,6 +1,8 @@
 ; Instalador de TranscriptorIA (Inno Setup). Por usuario, sin admin.
 #define MyAppName "TranscriptorIA"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "SimplificaconIA"
 #define MyAppExeName "TranscriptorIA.exe"
 

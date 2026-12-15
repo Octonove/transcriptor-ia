@@ -5,6 +5,6 @@ Usa el motor Whisper de OpenAI integrado en FFmpeg (filtro whisper / whisper.cpp
 """
 
 APP_NAME = "TranscriptorIA"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 __all__ = ["APP_NAME", "APP_VERSION"]
